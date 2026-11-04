@@ -18,6 +18,8 @@
  * - Reset: POST {action:'resetPassword', name, key:ADMIN_KEY}
  * - Đổi mật khẩu: POST {action:'changePassword', name, oldPassword, newPassword}
  * - updatePrices: ?action=updatePrices&key=ADMIN_KEY&items=STT:GIA,...
+ * - clearAll (xoá đăng ký của mọi người, sang tháng mới): POST {action:'clearAll', key:ADMIN_KEY}
+ *   -> tự sao lưu sheet "Sao lưu dd.MM.yyyy HHmm" trước khi xoá.
  */
 
 const SHEET_NAME = 'Tổng hợp';
@@ -286,6 +288,17 @@ function doPost(e) {
       return jsonOut_(resetPassword_(name));
     }
 
+    if (action === 'clearAll') {
+      if (String(body.key || '') !== ADMIN_KEY) return jsonOut_({ ok: false, error: 'Sai mã xác thực (key).' });
+      const lock = LockService.getScriptLock();
+      lock.waitLock(30000);
+      try {
+        return jsonOut_(clearAllSelections_(sheet, struct));
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
     const member = struct.members.filter(function (m) { return m.name === name; })[0];
     if (!member) return jsonOut_({ ok: false, error: 'Không tìm thấy thành viên: ' + name });
     if (!findAuthEntry_(name)) return jsonOut_({ ok: false, error: 'Tài khoản chưa đăng ký mật khẩu.' });
@@ -303,6 +316,46 @@ function doPost(e) {
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
   }
+}
+
+/**
+ * ADMIN: xoá số lượng đã đăng ký của TẤT CẢ thành viên (để bắt đầu tháng mới).
+ * - Chỉ xoá các ô giao giữa "hàng mặt hàng" x "cột thành viên" trong sheet "Tổng hợp".
+ * - Giữ nguyên tên, mức bồi dưỡng, đơn giá, mật khẩu (sheet "Auth").
+ * - Trước khi xoá, tự tạo sheet sao lưu dạng giá trị: "Sao lưu DD.MM.YYYY HHmm".
+ *
+ * LƯU Ý: sheet "Biên bản…" dùng công thức đọc từ "Tổng hợp" nên sẽ trống sau khi xoá.
+ * Hãy lưu/xuất Biên bản của tháng cũ (hoặc dùng sheet Sao lưu) TRƯỚC khi xoá.
+ */
+function clearAllSelections_(sheet, struct) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // 1) Sao lưu (giá trị, không công thức) để có thể khôi phục / làm biên bản tháng cũ
+  const stamp = Utilities.formatDate(new Date(), 'GMT+7', 'dd.MM.yyyy HHmm');
+  const backup = sheet.copyTo(ss);
+  backup.setName('Sao lưu ' + stamp);
+  const bRange = backup.getDataRange();
+  bRange.setValues(bRange.getValues());
+
+  // 2) Gom các cột thành viên liền kề thành từng đoạn (tránh đụng cột không phải thành viên)
+  const cols = struct.members.map(function (m) { return m.col; }).sort(function (a, b) { return a - b; });
+  const runs = [];
+  cols.forEach(function (c) {
+    const last = runs[runs.length - 1];
+    if (last && c === last.end + 1) last.end = c; else runs.push({ start: c, end: c });
+  });
+
+  // 3) Xoá nội dung các ô số lượng
+  const a1 = [];
+  struct.items.forEach(function (it) {
+    runs.forEach(function (run) {
+      a1.push(sheet.getRange(it.row + 1, run.start + 1, 1, run.end - run.start + 1).getA1Notation());
+    });
+  });
+  if (a1.length) sheet.getRangeList(a1).clearContent();
+  SpreadsheetApp.flush();
+
+  return { ok: true, backupSheet: backup.getName(), items: struct.items.length, members: struct.members.length };
 }
 
 function jsonOut_(obj) {

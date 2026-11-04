@@ -286,6 +286,17 @@
     font-family:'Inter',sans-serif;
   }
   .btn-secondary:hover{background:var(--bg);}
+  .btn-danger{
+    background:#B3432B; color:#fff; border:none; border-radius:8px;
+    padding:11px 20px; font-size:14.5px; font-weight:600; cursor:pointer;
+    font-family:'Inter',sans-serif;
+  }
+  .btn-danger:hover{background:#9A3822;}
+  .btn-danger:disabled{opacity:.5; cursor:not-allowed;}
+  .admin-foot{text-align:center; margin:18px 0 6px; opacity:.7;}
+  .admin-card{border-color:#EFC2B4;}
+  #adminMsg.ok{color:var(--green);}
+  #adminMsg.err{color:#B3432B;}
   .auth-actions{
     display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:10px;
   }
@@ -449,6 +460,30 @@
     <div id="itemList"></div>
     <div class="empty-note" id="emptyNote" style="display:none">Không tìm thấy mặt hàng phù hợp.</div>
   </div>
+
+  <!-- Quản trị: xoá đăng ký của mọi người (sang tháng mới) -->
+  <div class="admin-foot">
+    <button type="button" class="link-btn" id="showAdminBtn">Quản trị (Admin)</button>
+  </div>
+  <div class="card admin-card" id="adminCard" style="display:none">
+    <h2>Quản trị — Bắt đầu tháng mới</h2>
+    <p style="font-size:13.5px; color:var(--ink-soft); margin:0 0 12px 0;">
+      Xoá <b>toàn bộ mặt hàng đã đăng ký của tất cả mọi người</b> để mọi người đăng ký lại cho tháng mới.
+      Tên, mức bồi dưỡng, đơn giá và mật khẩu được giữ nguyên. Hệ thống tự tạo sheet
+      <b>"Sao lưu …"</b> trước khi xoá.
+    </p>
+    <p style="font-size:13px; color:#B3432B; margin:0 0 12px 0;">
+      ⚠️ Sheet "Biên bản" dùng công thức đọc từ "Tổng hợp" nên sẽ trống sau khi xoá — hãy lưu/xuất Biên bản tháng cũ trước.
+    </p>
+    <div class="auth-fields">
+      <input type="password" id="adminClearKey" placeholder="Mã admin (ADMIN_KEY)" autocomplete="off" />
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <button type="button" id="adminClearBtn" class="btn-danger">Xoá đăng ký của mọi người</button>
+        <button type="button" id="adminCancelBtn" class="btn-secondary">Đóng</button>
+      </div>
+      <span id="adminMsg" style="font-size:13px;"></span>
+    </div>
+  </div>
 </main>
 
 <div class="action-bar">
@@ -524,6 +559,12 @@ const els = {
   footTotal: document.getElementById('footTotal'),
   saveBtn: document.getElementById('saveBtn'),
   saveMsg: document.getElementById('saveMsg'),
+  showAdminBtn: document.getElementById('showAdminBtn'),
+  adminCard: document.getElementById('adminCard'),
+  adminClearKey: document.getElementById('adminClearKey'),
+  adminClearBtn: document.getElementById('adminClearBtn'),
+  adminCancelBtn: document.getElementById('adminCancelBtn'),
+  adminMsg: document.getElementById('adminMsg'),
 };
 
 function vnd(n){ return Math.round(n).toLocaleString('vi-VN') + ' ₫'; }
@@ -1016,6 +1057,51 @@ els.clearCartBtn.onclick = async ()=>{
     renderGauge(); renderSummary(); renderList();
   }
 };
+
+/* ---------- ADMIN: xoá đăng ký của mọi người ---------- */
+els.showAdminBtn.onclick = ()=>{
+  els.adminCard.style.display = 'block';
+  els.adminMsg.textContent = ''; els.adminMsg.className = '';
+  els.adminClearKey.value = '';
+  els.adminCard.scrollIntoView({ behavior:'smooth', block:'center' });
+  els.adminClearKey.focus();
+};
+els.adminCancelBtn.onclick = ()=>{
+  els.adminCard.style.display = 'none';
+  els.adminClearKey.value = '';
+};
+
+async function doAdminClearAll(){
+  const key = els.adminClearKey.value;
+  if (!key){ els.adminMsg.textContent = 'Nhập mã admin (ADMIN_KEY).'; els.adminMsg.className = 'err'; return; }
+  if (!confirm('XOÁ TOÀN BỘ mặt hàng đã đăng ký của TẤT CẢ mọi người?\n\nHệ thống sẽ tự tạo sheet "Sao lưu" trước khi xoá.\nSheet "Biên bản" sẽ trống sau khi xoá.')) return;
+  const typed = prompt('Gõ chữ  XOA  (viết hoa) để xác nhận lần cuối:');
+  if (typed === null) return;
+  if (typed.trim() !== 'XOA'){ els.adminMsg.textContent = 'Đã huỷ: chưa gõ đúng chữ XOA.'; els.adminMsg.className = 'err'; return; }
+
+  els.adminMsg.textContent = 'Đang sao lưu và xoá… (có thể mất vài chục giây)';
+  els.adminMsg.className = '';
+  els.adminClearBtn.disabled = true;
+  try{
+    const res = await apiPost({ action: 'clearAll', key });
+    if (!res.ok) throw new Error(res.error || 'Xoá thất bại');
+    els.adminMsg.textContent = '✓ Đã xoá đăng ký của ' + res.members + ' người. Sao lưu: "' + res.backupSheet + '".';
+    els.adminMsg.className = 'ok';
+    els.adminClearKey.value = '';
+    // Làm trống giỏ hàng đang hiển thị trên màn hình của admin (nếu đang đăng nhập)
+    if (state.currentMember){
+      state.selections = {};
+      renderGauge(); renderSummary(); renderList();
+    }
+  }catch(err){
+    els.adminMsg.textContent = '✗ ' + err.message;
+    els.adminMsg.className = 'err';
+  }finally{
+    els.adminClearBtn.disabled = false;
+  }
+}
+els.adminClearBtn.onclick = doAdminClearAll;
+els.adminClearKey.addEventListener('keydown', e=>{ if (e.key === 'Enter') doAdminClearAll(); });
 
 (function init(){
   if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.indexOf('PASTE_') === 0){
