@@ -685,7 +685,7 @@ function escapeHtml(s){
 // (Người xếp theo "names" luôn được ưu tiên hơn theo "from/to", nên dù SIG/An ninh nằm ở
 //  cột nào thì vẫn vào đúng nhóm, không bị lẫn vào khoảng số thứ tự của ATSEP.)
 const MEMBER_GROUPS = [
-  { label: 'ATCO',    from: 1,  to: 15 },
+  { label: 'ATCO',    from: 1,  to: 15, names: ['Trần Tuấn Anh'] },
   { label: 'ATSEP',   from: 16, to: 42, names: ['Đào Duy Nam', 'Trần Thảo Vân'] },
   { label: 'SIG',     names: ['Nguyễn Quang Dũng', 'Lương Tấn Việt', 'Đỗ Duy Long'] },
   { label: 'AN NINH', names: [
